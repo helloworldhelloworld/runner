@@ -97,12 +97,32 @@ public class ToolClient implements AutoCloseable {
             .transport(transport)
             .requestTimeout(timeout)
             .build();
-        client.initialize();
-        client.registerTools(registry);
-        mcpClients.add(client);
+        initializeAndRegister(client, registry, mcpClients);
 
         logger.info("Dynamically added MCP server '{}', total tools: {}", name, registry.enabledCount());
         return client;
+    }
+
+    /**
+     * The creating call owns the client until it is tracked for later close.
+     * Initialization or discovery failures must not leave an untracked connection alive.
+     */
+    private static void initializeAndRegister(McpToolClient client, ToolRegistry registry,
+                                              List<McpToolClient> clients) {
+        try {
+            client.initialize();
+            client.registerTools(registry);
+            clients.add(client);
+        } catch (RuntimeException | Error failure) {
+            try {
+                client.close();
+            } catch (RuntimeException | Error closeFailure) {
+                if (closeFailure != failure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw failure;
+        }
     }
 
     /**
@@ -389,9 +409,7 @@ public class ToolClient implements AutoCloseable {
                 .transport(transport)
                 .requestTimeout(timeout)
                 .build();
-            client.initialize();
-            client.registerTools(registry);
-            mcpClients.add(client);
+            initializeAndRegister(client, registry, mcpClients);
             return this;
         }
 
